@@ -180,6 +180,7 @@
       grid-template-columns: repeat(auto-fit, minmax(68px, 1fr));
       gap: 8px;
       padding: 0 14px 14px;
+      overflow: visible;
     }
 
     .tip {
@@ -237,6 +238,8 @@
 
     .tip:hover::after,
     .tip:hover::before,
+    .tip:active::after,
+    .tip:active::before,
     .tip:focus-visible::after,
     .tip:focus-visible::before {
       opacity: 1;
@@ -244,6 +247,7 @@
     }
 
     .tip:hover::before,
+    .tip:active::before,
     .tip:focus-visible::before {
       transform: translateX(-50%) translateY(0) rotate(45deg);
     }
@@ -338,12 +342,143 @@
 
       .app {
         grid-template-columns: 1fr;
+        grid-template-rows: auto auto;
         height: auto;
         min-height: 100vh;
+        gap: 12px;
+        padding: 10px;
       }
 
       .pane {
-        min-height: 620px;
+        min-height: 0;
+        box-shadow: 0 16px 48px rgba(0, 0, 0, 0.24);
+      }
+
+      .camera-pane {
+        grid-template-rows: auto minmax(320px, 54vh) auto;
+      }
+
+      .particle-pane {
+        height: min(72vh, 620px);
+        min-height: 460px;
+      }
+
+      header,
+      .particle-top,
+      .particle-bottom {
+        padding: 12px;
+      }
+
+      header {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      h1 {
+        font-size: 18px;
+      }
+
+      .sub,
+      .gesture-desc {
+        font-size: 12px;
+      }
+
+      .status-pill {
+        width: 100%;
+        min-height: 40px;
+      }
+
+      .stage {
+        margin: 10px;
+      }
+
+      .hud {
+        left: 10px;
+        right: 10px;
+        bottom: 10px;
+        grid-template-columns: 1fr;
+        gap: 8px;
+      }
+
+      .metric {
+        padding: 8px 10px;
+      }
+
+      .metric strong {
+        font-size: 15px;
+      }
+
+      .tips {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 7px;
+        padding: 0 10px 10px;
+      }
+
+      .tip {
+        min-height: 42px;
+        padding: 11px 6px;
+        font-size: 12px;
+      }
+
+      .tip::after {
+        left: auto;
+        right: 0;
+        max-width: min(76vw, 260px);
+        transform: translateY(6px);
+      }
+
+      .tip::before {
+        left: auto;
+        right: 18px;
+        transform: translateY(6px) rotate(45deg);
+      }
+
+      .tip:hover::after,
+      .tip:active::after,
+      .tip:focus-visible::after {
+        transform: translateY(0);
+      }
+
+      .tip:hover::before,
+      .tip:active::before,
+      .tip:focus-visible::before {
+        transform: translateY(0) rotate(45deg);
+      }
+
+      .particle-top {
+        align-items: stretch;
+        flex-direction: column;
+      }
+
+      .gesture-card {
+        max-width: none;
+      }
+
+      .gesture-name {
+        font-size: 28px;
+      }
+
+      .mode-label {
+        width: max-content;
+      }
+
+      .particle-bottom {
+        flex-direction: column;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .app {
+        padding: 8px;
+      }
+
+      .camera-pane {
+        grid-template-rows: auto minmax(300px, 52vh) auto;
+      }
+
+      .particle-pane {
+        height: 68vh;
+        min-height: 420px;
       }
 
       .tips {
@@ -551,7 +686,8 @@
       height: 0,
       time: 0,
       recentGestures: [],
-      lockedGesture: "idle"
+      lockedGesture: "idle",
+      lastStableGesture: "idle"
     };
 
     function resize() {
@@ -658,7 +794,7 @@
 
     function smoothGesture(next) {
       state.recentGestures.push(next);
-      if (state.recentGestures.length > 9) state.recentGestures.shift();
+      if (state.recentGestures.length > 11) state.recentGestures.shift();
 
       const votes = state.recentGestures.reduce((all, item) => {
         all[item.name] = (all[item.name] || 0) + (item.score || 1);
@@ -668,18 +804,19 @@
       const winner = Object.entries(votes).sort((a, b) => b[1] - a[1])[0];
       const total = Object.values(votes).reduce((sum, value) => sum + value, 0);
       const confidence = winner ? Math.round((winner[1] / Math.max(1, total)) * 100) : 0;
-      if (!winner || winner[1] < 4) return { ...next, confidence };
-      if (state.lockedGesture !== "idle" && winner[0] !== state.lockedGesture && confidence < 58) {
+      if (!winner || winner[1] < 5.5 || confidence < 54) return { ...next, confidence };
+      if (state.lockedGesture !== "idle" && winner[0] !== state.lockedGesture && confidence < 66) {
         const lockedMode = MODES[state.lockedGesture] || MODES.idle;
         return { name: state.lockedGesture, hint: `${lockedMode.label}保持中`, confidence };
       }
       state.lockedGesture = winner[0];
+      state.lastStableGesture = winner[0];
       return { name: winner[0], hint: next.hint, confidence };
     }
 
     function detectGesture(points) {
       const scale = handScale(points);
-      if (scale < 0.085) return { name: "idle", hint: "手离镜头近一点", score: 1.2 };
+      if (scale < 0.102) return { name: "idle", hint: "手离镜头近一点", score: 1.3 };
       const thumbOpen = isThumbOpen(points, scale);
       const indexState = fingerState(points, 8, 6, 5, scale);
       const middleState = fingerState(points, 12, 10, 9, scale);
@@ -707,25 +844,27 @@
       const openPalmSpread = distance(points[8], points[20]) / scale;
       const otherOpenCount = [middleOpen, ringOpen, pinkyOpen].filter(Boolean).length;
       const indexTipToPalm = distance(points[8], center) / scale;
-      const tipsCompact = distance(points[8], points[20]) / scale < 1.18 && distance(points[12], points[16]) / scale < 0.7;
+      const middleRingGap = distance(points[12], points[16]) / scale;
+      const tipsCompact = distance(points[8], points[20]) / scale < 1.08 && middleRingGap < 0.64;
+      const okOpenFan = otherOpenCount >= 2 && middleRingGap > 0.46;
       const fistScore = fistStrength(points, fingerStates, scale);
       const thumbsLike = thumbOpen && thumbPointsUp && thumbVertical && tuckedCount >= 3 && openCount === 0 && pinchDistance > 0.48;
-      const okLike = pinchDistance < 0.5 && otherOpenCount >= 2 && indexTipToPalm > 0.72 && !thumbPointsUp;
-      const fistLike = !okLike && !thumbsLike && openCount <= 1 && (fistScore >= 8.1 || (tipsCompact && foldedCount >= 3));
-      const pinchLike = !okLike && !fistLike && !thumbsLike && !thumbPointsUp && pinchDistance < 0.4 && indexTipToPalm > 0.58 && otherOpenCount <= 1;
+      const okLike = pinchDistance < 0.42 && okOpenFan && indexTipToPalm > 0.78 && !thumbPointsUp;
+      const fistLike = !okLike && !thumbsLike && openCount === 0 && (fistScore >= 8.7 || (tipsCompact && foldedCount >= 3));
+      const pinchLike = !okLike && !fistLike && !thumbsLike && !thumbPointsUp && pinchDistance < 0.34 && indexTipToPalm > 0.64 && otherOpenCount <= 1 && tuckedCount >= 3;
 
       if (thumbIndexNear && heartCurl && quietFingers) return { name: "heart", hint: "比心已识别", score: 1.45 };
       if (okLike) return { name: "ok", hint: "OK 手势已识别", score: 1.42 };
-      if (thumbOpen && pinkyOpen && indexFolded && middleFolded && ringFolded) return { name: "call", hint: "电话手势已识别", score: 1.3 };
-      if (indexOpen && pinkyOpen && middleFolded && ringFolded && !thumbOpen) return { name: "rock", hint: "摇滚手势已识别", score: 1.25 };
+      if (thumbOpen && pinkyOpen && indexFolded && middleFolded && ringFolded) return { name: "call", hint: "电话手势已识别", score: 1.22 };
+      if (indexOpen && pinkyOpen && middleFolded && ringFolded && !thumbOpen) return { name: "rock", hint: "摇滚手势已识别", score: 1.18 };
       if (thumbsLike) return { name: "thumbs", hint: "点赞已识别", score: 1.38 };
       if (fistLike) return { name: "fist", hint: "握拳收束", score: 1.35 };
       if (pinchLike) return { name: "pinch", hint: "捏合已识别", score: 1.28 };
-      if (indexOpen && middleOpen && ringOpen && pinkyFolded) return { name: "three", hint: "三指手势已识别", score: 1.2 };
-      if (indexOpen && middleOpen && ringFolded && pinkyFolded) return { name: "peace", hint: "V 手势已识别", score: 1.25 };
-      if (indexOpen && middleFolded && ringFolded && pinkyFolded) return { name: "point", hint: "食指方向已锁定", score: 1.2 };
-      if (openCount >= 4 || (openCount >= 3 && openPalmSpread > 1.2)) return { name: "palm", hint: "手掌张开", score: 1.15 };
-      if (foldedCount >= 4 || (foldedCount >= 3 && !indexOpen && !thumbOpen)) return { name: "fist", hint: "握拳收束", score: 1.2 };
+      if (indexOpen && middleOpen && ringOpen && pinkyFolded) return { name: "three", hint: "三指手势已识别", score: 1.12 };
+      if (indexOpen && middleOpen && ringFolded && pinkyFolded) return { name: "peace", hint: "V 手势已识别", score: 1.16 };
+      if (indexOpen && middleFolded && ringFolded && pinkyFolded) return { name: "point", hint: "食指方向已锁定", score: 1.12 };
+      if (openCount >= 4 || (openCount >= 3 && openPalmSpread > 1.28)) return { name: "palm", hint: "手掌张开", score: 1.08 };
+      if (foldedCount >= 4 || (foldedCount >= 3 && !indexOpen && !thumbOpen && tipsCompact)) return { name: "fist", hint: "握拳收束", score: 1.15 };
       return { name: "idle", hint: "换个更清晰的手势", score: 0.8 };
     }
 
@@ -769,6 +908,7 @@
         state.gesture = "idle";
         state.recentGestures = [];
         state.lockedGesture = "idle";
+        state.lastStableGesture = "idle";
         updateLabels("idle", "请把手放进画面");
         drawHand(null);
         return;
@@ -932,8 +1072,8 @@
         maxNumHands: 1,
         modelComplexity: 1,
         selfieMode: true,
-        minDetectionConfidence: 0.76,
-        minTrackingConfidence: 0.72
+        minDetectionConfidence: 0.82,
+        minTrackingConfidence: 0.78
       });
 
       hands.onResults(onHandsResults);
