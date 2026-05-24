@@ -1,0 +1,960 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>手势粒子实验</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #08090d;
+      --panel: rgba(255, 255, 255, 0.08);
+      --panel-strong: rgba(255, 255, 255, 0.14);
+      --text: #f6f7fb;
+      --muted: #aeb4c2;
+      --line: rgba(255, 255, 255, 0.16);
+      --cyan: #57d6ff;
+      --green: #70f0aa;
+      --amber: #ffd166;
+      --rose: #ff5f8f;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 12% 18%, rgba(87, 214, 255, 0.18), transparent 28%),
+        radial-gradient(circle at 92% 8%, rgba(112, 240, 170, 0.12), transparent 28%),
+        linear-gradient(135deg, #08090d 0%, #141824 54%, #07080c 100%);
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    .app {
+      display: grid;
+      grid-template-columns: minmax(320px, 0.86fr) minmax(360px, 1.14fr);
+      gap: 16px;
+      height: 100vh;
+      padding: 16px;
+    }
+
+    .pane {
+      position: relative;
+      min-height: 0;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: rgba(8, 9, 13, 0.62);
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.28);
+    }
+
+    .camera-pane {
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 16px 16px 12px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+
+    h1 {
+      font-size: 20px;
+      font-weight: 760;
+      line-height: 1.15;
+    }
+
+    h2 {
+      font-size: 14px;
+      font-weight: 720;
+    }
+
+    .sub {
+      margin-top: 6px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 132px;
+      justify-content: center;
+      border: 1px solid rgba(87, 214, 255, 0.32);
+      border-radius: 999px;
+      padding: 8px 12px;
+      color: #dff7ff;
+      background: rgba(87, 214, 255, 0.11);
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--amber);
+      box-shadow: 0 0 16px currentColor;
+    }
+
+    .stage {
+      position: relative;
+      min-height: 0;
+      margin: 14px;
+      overflow: hidden;
+      border-radius: 8px;
+      background: #05060a;
+    }
+
+    video,
+    #overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+    }
+
+    video {
+      opacity: 0.9;
+    }
+
+    .hud {
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: 14px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      z-index: 2;
+    }
+
+    .metric {
+      min-width: 0;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px;
+      padding: 10px;
+      background: rgba(5, 6, 10, 0.58);
+      backdrop-filter: blur(14px);
+    }
+
+    .metric span {
+      display: block;
+      color: var(--muted);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .metric strong {
+      display: block;
+      margin-top: 4px;
+      overflow: hidden;
+      font-size: 18px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .tips {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(68px, 1fr));
+      gap: 8px;
+      padding: 0 14px 14px;
+    }
+
+    .tip {
+      position: relative;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      padding: 9px 8px;
+      background: rgba(255, 255, 255, 0.055);
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
+      transition: border-color 160ms ease, color 160ms ease, background 160ms ease;
+    }
+
+    .tip::after {
+      content: attr(data-hint);
+      position: absolute;
+      left: 50%;
+      bottom: calc(100% + 10px);
+      z-index: 5;
+      width: max-content;
+      max-width: 220px;
+      padding: 9px 10px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 8px;
+      background: rgba(5, 6, 10, 0.92);
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.35);
+      color: #f6f7fb;
+      font-size: 12px;
+      line-height: 1.45;
+      opacity: 0;
+      pointer-events: none;
+      text-align: left;
+      transform: translateX(-50%) translateY(6px);
+      transition: opacity 150ms ease, transform 150ms ease;
+      white-space: normal;
+    }
+
+    .tip::before {
+      content: "";
+      position: absolute;
+      left: 50%;
+      bottom: calc(100% + 4px);
+      z-index: 6;
+      width: 10px;
+      height: 10px;
+      border-right: 1px solid rgba(255, 255, 255, 0.18);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(5, 6, 10, 0.92);
+      opacity: 0;
+      pointer-events: none;
+      transform: translateX(-50%) translateY(6px) rotate(45deg);
+      transition: opacity 150ms ease, transform 150ms ease;
+    }
+
+    .tip:hover::after,
+    .tip:hover::before,
+    .tip:focus-visible::after,
+    .tip:focus-visible::before {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .tip:hover::before,
+    .tip:focus-visible::before {
+      transform: translateX(-50%) translateY(0) rotate(45deg);
+    }
+
+    .tip.active {
+      border-color: rgba(112, 240, 170, 0.62);
+      background: rgba(112, 240, 170, 0.12);
+      color: #eafff3;
+    }
+
+    .particle-pane {
+      min-height: 0;
+    }
+
+    #particles {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    .particle-ui {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      pointer-events: none;
+    }
+
+    .particle-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 18px;
+    }
+
+    .gesture-card {
+      max-width: 360px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px;
+      padding: 14px;
+      background: rgba(5, 6, 10, 0.56);
+      backdrop-filter: blur(14px);
+    }
+
+    .gesture-name {
+      margin-top: 8px;
+      font-size: 34px;
+      font-weight: 780;
+      line-height: 1;
+    }
+
+    .gesture-desc {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    .mode-label {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      padding: 8px 12px;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--muted);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .particle-bottom {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 18px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .warning {
+      color: #ffe8ad;
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    @media (max-width: 860px) {
+      body {
+        overflow: auto;
+      }
+
+      .app {
+        grid-template-columns: 1fr;
+        height: auto;
+        min-height: 100vh;
+      }
+
+      .pane {
+        min-height: 620px;
+      }
+
+      .tips {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section class="pane camera-pane" aria-label="摄像头手势识别">
+      <header>
+        <div>
+          <h1>手势粒子实验</h1>
+          <p class="sub">允许摄像头后，把手放在画面中央；右侧粒子会跟随基础手势变化。</p>
+        </div>
+        <div class="status-pill" id="cameraStatus"><span class="dot"></span><span>等待摄像头</span></div>
+      </header>
+
+      <div class="stage">
+        <video id="video" playsinline></video>
+        <canvas id="overlay"></canvas>
+        <div class="hud">
+          <div class="metric">
+            <span>当前手势</span>
+            <strong id="gestureText">准备中</strong>
+          </div>
+          <div class="metric">
+            <span>置信提示</span>
+            <strong id="hintText">请抬手</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="tips" id="tips">
+        <div class="tip" data-gesture="palm" data-hint="五指自然张开，手掌正对摄像头。" tabindex="0">张掌</div>
+        <div class="tip" data-gesture="fist" data-hint="四指向掌心收拢，握成拳，拇指可自然压在外侧。" tabindex="0">握拳</div>
+        <div class="tip" data-gesture="pinch" data-hint="拇指和食指指尖靠近，其余手指自然弯曲。" tabindex="0">捏合</div>
+        <div class="tip" data-gesture="ok" data-hint="拇指和食指围成圆，另外三根手指尽量张开。" tabindex="0">OK</div>
+        <div class="tip" data-gesture="point" data-hint="只伸出食指，其他手指收起。" tabindex="0">指向</div>
+        <div class="tip" data-gesture="peace" data-hint="伸出食指和中指，其他手指收起。" tabindex="0">V 手势</div>
+        <div class="tip" data-gesture="three" data-hint="伸出食指、中指、无名指，小指收起。" tabindex="0">三指</div>
+        <div class="tip" data-gesture="thumbs" data-hint="握拳后拇指向上，像点赞动作。" tabindex="0">点赞</div>
+        <div class="tip" data-gesture="rock" data-hint="伸出食指和小指，中指、无名指收起。" tabindex="0">摇滚</div>
+        <div class="tip" data-gesture="call" data-hint="伸出拇指和小指，其他手指收起。" tabindex="0">电话</div>
+        <div class="tip" data-gesture="heart" data-hint="拇指和食指弯曲靠近，另外三根手指收起。" tabindex="0">比心</div>
+      </div>
+    </section>
+
+    <section class="pane particle-pane" aria-label="粒子效果">
+      <canvas id="particles"></canvas>
+      <div class="particle-ui">
+        <div class="particle-top">
+          <div class="gesture-card">
+            <h2>粒子模式</h2>
+            <div class="gesture-name" id="modeName">呼吸</div>
+            <p class="gesture-desc" id="modeDesc">未检测到手时，粒子会保持柔和漂浮。试试张掌、握拳、OK、点赞、电话或比心。</p>
+          </div>
+          <div class="mode-label" id="modeLabel">实时识别中</div>
+        </div>
+        <div></div>
+        <div class="particle-bottom">
+          <span>手势：张掌 / 握拳 / 捏合 / OK / 指向 / V / 三指 / 点赞 / 摇滚 / 电话 / 比心</span>
+          <span class="warning" id="loadWarning"></span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script>
+    const video = document.querySelector("#video");
+    const overlay = document.querySelector("#overlay");
+    const overlayCtx = overlay.getContext("2d");
+    const particlesCanvas = document.querySelector("#particles");
+    const ctx = particlesCanvas.getContext("2d");
+    const gestureText = document.querySelector("#gestureText");
+    const hintText = document.querySelector("#hintText");
+    const modeName = document.querySelector("#modeName");
+    const modeDesc = document.querySelector("#modeDesc");
+    const modeLabel = document.querySelector("#modeLabel");
+    const cameraStatus = document.querySelector("#cameraStatus span:last-child");
+    const loadWarning = document.querySelector("#loadWarning");
+    const tips = [...document.querySelectorAll(".tip")];
+
+    const MODES = {
+      idle: {
+        label: "呼吸",
+        desc: "未检测到手时，粒子会保持柔和漂浮。试试张掌、握拳、OK、点赞、电话或比心。",
+        color: [87, 214, 255],
+        spread: 1.15,
+        speed: 0.35,
+        pull: 0.006,
+        size: 1.7
+      },
+      palm: {
+        label: "星云扩散",
+        desc: "张开手掌会把粒子向外推开，像一团打开的光。",
+        color: [112, 240, 170],
+        spread: 1.9,
+        speed: 0.75,
+        pull: 0.01,
+        size: 2.2
+      },
+      fist: {
+        label: "核心收束",
+        desc: "握拳时粒子收向中心，形成更紧密、更高亮的核心。",
+        color: [255, 95, 143],
+        spread: 0.42,
+        speed: 1.2,
+        pull: 0.035,
+        size: 2.8
+      },
+      pinch: {
+        label: "引力涡旋",
+        desc: "拇指和食指捏合时，粒子绕手的位置旋转并聚焦。",
+        color: [255, 209, 102],
+        spread: 0.78,
+        speed: 1.55,
+        pull: 0.03,
+        size: 2.4
+      },
+      ok: {
+        label: "OK 圆环",
+        desc: "OK 手势会让粒子排成明亮圆环，像一枚被点亮的光圈。",
+        color: [117, 245, 210],
+        spread: 0.9,
+        speed: 1.35,
+        pull: 0.024,
+        size: 2.35
+      },
+      point: {
+        label: "流向指针",
+        desc: "伸出食指时，粒子会沿着指尖方向形成流线。",
+        color: [87, 214, 255],
+        spread: 1.25,
+        speed: 1.35,
+        pull: 0.018,
+        size: 2.1
+      },
+      peace: {
+        label: "双轨光带",
+        desc: "V 手势会让粒子分成两条轻微交错的光带。",
+        color: [180, 139, 255],
+        spread: 1.55,
+        speed: 1,
+        pull: 0.014,
+        size: 2.2
+      },
+      three: {
+        label: "三相轨道",
+        desc: "三根手指张开时，粒子分成三条旋转轨道。",
+        color: [126, 164, 255],
+        spread: 1.3,
+        speed: 1.15,
+        pull: 0.018,
+        size: 2.15
+      },
+      thumbs: {
+        label: "上升光柱",
+        desc: "点赞时，粒子会向上喷涌成一道亮柱。",
+        color: [124, 255, 141],
+        spread: 1.15,
+        speed: 1.45,
+        pull: 0.022,
+        size: 2.25
+      },
+      rock: {
+        label: "电流折线",
+        desc: "摇滚手势会让粒子变成跳动的折线电流。",
+        color: [255, 128, 77],
+        spread: 1.25,
+        speed: 1.75,
+        pull: 0.02,
+        size: 2.35
+      },
+      call: {
+        label: "通讯波纹",
+        desc: "电话手势会生成一圈圈向外扩散的波纹。",
+        color: [101, 220, 255],
+        spread: 1.45,
+        speed: 1.1,
+        pull: 0.017,
+        size: 2.2
+      },
+      heart: {
+        label: "心跳光环",
+        desc: "拇指和食指弯成比心时，粒子会聚成跳动的心形光环。",
+        color: [255, 105, 166],
+        spread: 1,
+        speed: 1.25,
+        pull: 0.026,
+        size: 2.5
+      }
+    };
+
+    const state = {
+      gesture: "idle",
+      hand: null,
+      pointer: { x: 0.5, y: 0.5 },
+      particles: [],
+      width: 0,
+      height: 0,
+      time: 0,
+      recentGestures: [],
+      lockedGesture: "idle"
+    };
+
+    function resize() {
+      const rect = particlesCanvas.getBoundingClientRect();
+      const scale = window.devicePixelRatio || 1;
+      state.width = Math.max(1, Math.floor(rect.width));
+      state.height = Math.max(1, Math.floor(rect.height));
+      particlesCanvas.width = Math.floor(state.width * scale);
+      particlesCanvas.height = Math.floor(state.height * scale);
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+
+      const cameraRect = overlay.getBoundingClientRect();
+      overlay.width = Math.floor(cameraRect.width * scale);
+      overlay.height = Math.floor(cameraRect.height * scale);
+      overlayCtx.setTransform(scale, 0, 0, scale, 0, 0);
+      seedParticles();
+    }
+
+    function seedParticles() {
+      const count = Math.min(820, Math.max(320, Math.floor((state.width * state.height) / 1200)));
+      state.particles = Array.from({ length: count }, (_, index) => {
+        const angle = Math.random() * Math.PI * 2;
+        const radius = Math.sqrt(Math.random()) * Math.min(state.width, state.height) * 0.42;
+        return {
+          x: state.width / 2 + Math.cos(angle) * radius,
+          y: state.height / 2 + Math.sin(angle) * radius,
+          vx: (Math.random() - 0.5) * 0.8,
+          vy: (Math.random() - 0.5) * 0.8,
+          phase: Math.random() * Math.PI * 2,
+          seed: index / count
+        };
+      });
+    }
+
+    function distance(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    function handScale(points) {
+      return Math.max(0.06, distance(points[0], points[9]));
+    }
+
+    function angleDeg(a, b, c) {
+      const ab = { x: a.x - b.x, y: a.y - b.y, z: (a.z || 0) - (b.z || 0) };
+      const cb = { x: c.x - b.x, y: c.y - b.y, z: (c.z || 0) - (b.z || 0) };
+      const dot = ab.x * cb.x + ab.y * cb.y + ab.z * cb.z;
+      const abLen = Math.hypot(ab.x, ab.y, ab.z);
+      const cbLen = Math.hypot(cb.x, cb.y, cb.z);
+      const cosine = Math.max(-1, Math.min(1, dot / Math.max(0.0001, abLen * cbLen)));
+      return Math.acos(cosine) * 180 / Math.PI;
+    }
+
+    function fingerState(points, tip, pip, mcp, scale) {
+      const wrist = points[0];
+      const tipReach = distance(points[tip], wrist);
+      const pipReach = distance(points[pip], wrist);
+      const mcpReach = distance(points[mcp], wrist);
+      const straightness = angleDeg(points[mcp], points[pip], points[tip]);
+      if (straightness > 154 && tipReach > pipReach + scale * 0.13 && tipReach > mcpReach + scale * 0.38) return "open";
+      if (straightness < 128 || tipReach < pipReach + scale * 0.03 || tipReach < mcpReach + scale * 0.21) return "folded";
+      return "half";
+    }
+
+    function isThumbOpen(points, scale) {
+      const wrist = points[0];
+      const thumbReach = distance(points[4], wrist);
+      const thumbSpread = Math.min(distance(points[4], points[5]), distance(points[4], points[9]));
+      const thumbStraightness = angleDeg(points[2], points[3], points[4]);
+      return thumbStraightness > 132 && thumbReach > scale * 0.92 && thumbSpread > scale * 0.5;
+    }
+
+    function palmCenter(points) {
+      const anchors = [0, 5, 9, 13, 17];
+      return anchors.reduce((center, index) => {
+        center.x += points[index].x / anchors.length;
+        center.y += points[index].y / anchors.length;
+        center.z += (points[index].z || 0) / anchors.length;
+        return center;
+      }, { x: 0, y: 0, z: 0 });
+    }
+
+    function fistStrength(points, fingerStates, scale) {
+      const center = palmCenter(points);
+      const tips = [8, 12, 16, 20];
+      const tipCloseness = tips.filter((tip) => distance(points[tip], center) / scale < 1.05).length;
+      const compactTips = distance(points[8], points[20]) / scale < 1.3;
+      const curledFingers = fingerStates.filter((state) => state === "folded").length;
+      const halfCurledFingers = fingerStates.filter((state) => state !== "open").length;
+      const knuckleCurl = [
+        angleDeg(points[5], points[6], points[8]),
+        angleDeg(points[9], points[10], points[12]),
+        angleDeg(points[13], points[14], points[16]),
+        angleDeg(points[17], points[18], points[20])
+      ].filter((angle) => angle < 138).length;
+
+      let strength = 0;
+      strength += curledFingers * 1.2;
+      strength += Math.max(0, halfCurledFingers - curledFingers) * 0.55;
+      strength += tipCloseness * 0.8;
+      strength += knuckleCurl * 0.65;
+      if (compactTips) strength += 1.1;
+      return strength;
+    }
+
+    function smoothGesture(next) {
+      state.recentGestures.push(next);
+      if (state.recentGestures.length > 9) state.recentGestures.shift();
+
+      const votes = state.recentGestures.reduce((all, item) => {
+        all[item.name] = (all[item.name] || 0) + (item.score || 1);
+        return all;
+      }, {});
+
+      const winner = Object.entries(votes).sort((a, b) => b[1] - a[1])[0];
+      const total = Object.values(votes).reduce((sum, value) => sum + value, 0);
+      const confidence = winner ? Math.round((winner[1] / Math.max(1, total)) * 100) : 0;
+      if (!winner || winner[1] < 4) return { ...next, confidence };
+      if (state.lockedGesture !== "idle" && winner[0] !== state.lockedGesture && confidence < 58) {
+        const lockedMode = MODES[state.lockedGesture] || MODES.idle;
+        return { name: state.lockedGesture, hint: `${lockedMode.label}保持中`, confidence };
+      }
+      state.lockedGesture = winner[0];
+      return { name: winner[0], hint: next.hint, confidence };
+    }
+
+    function detectGesture(points) {
+      const scale = handScale(points);
+      if (scale < 0.085) return { name: "idle", hint: "手离镜头近一点", score: 1.2 };
+      const thumbOpen = isThumbOpen(points, scale);
+      const indexState = fingerState(points, 8, 6, 5, scale);
+      const middleState = fingerState(points, 12, 10, 9, scale);
+      const ringState = fingerState(points, 16, 14, 13, scale);
+      const pinkyState = fingerState(points, 20, 18, 17, scale);
+      const fingerStates = [indexState, middleState, ringState, pinkyState];
+      const indexOpen = indexState === "open";
+      const middleOpen = middleState === "open";
+      const ringOpen = ringState === "open";
+      const pinkyOpen = pinkyState === "open";
+      const indexFolded = indexState === "folded";
+      const middleFolded = middleState === "folded";
+      const ringFolded = ringState === "folded";
+      const pinkyFolded = pinkyState === "folded";
+      const openCount = [indexOpen, middleOpen, ringOpen, pinkyOpen].filter(Boolean).length;
+      const foldedCount = [indexFolded, middleFolded, ringFolded, pinkyFolded].filter(Boolean).length;
+      const pinchDistance = distance(points[4], points[8]) / scale;
+      const thumbIndexNear = pinchDistance < 0.72;
+      const heartCurl = Math.abs(points[4].y - points[8].y) < scale * 0.72 && points[8].y < points[6].y + scale * 0.18;
+      const quietFingers = middleFolded && ringFolded && pinkyFolded;
+      const center = palmCenter(points);
+      const thumbPointsUp = points[4].y < points[3].y && points[4].y < center.y - scale * 0.18;
+      const thumbVertical = Math.abs(points[4].y - points[2].y) > Math.abs(points[4].x - points[2].x) * 0.7;
+      const tuckedCount = fingerStates.filter((state) => state !== "open").length;
+      const openPalmSpread = distance(points[8], points[20]) / scale;
+      const otherOpenCount = [middleOpen, ringOpen, pinkyOpen].filter(Boolean).length;
+      const indexTipToPalm = distance(points[8], center) / scale;
+      const tipsCompact = distance(points[8], points[20]) / scale < 1.18 && distance(points[12], points[16]) / scale < 0.7;
+      const fistScore = fistStrength(points, fingerStates, scale);
+      const thumbsLike = thumbOpen && thumbPointsUp && thumbVertical && tuckedCount >= 3 && openCount === 0 && pinchDistance > 0.48;
+      const okLike = pinchDistance < 0.5 && otherOpenCount >= 2 && indexTipToPalm > 0.72 && !thumbPointsUp;
+      const fistLike = !okLike && !thumbsLike && openCount <= 1 && (fistScore >= 8.1 || (tipsCompact && foldedCount >= 3));
+      const pinchLike = !okLike && !fistLike && !thumbsLike && !thumbPointsUp && pinchDistance < 0.4 && indexTipToPalm > 0.58 && otherOpenCount <= 1;
+
+      if (thumbIndexNear && heartCurl && quietFingers) return { name: "heart", hint: "比心已识别", score: 1.45 };
+      if (okLike) return { name: "ok", hint: "OK 手势已识别", score: 1.42 };
+      if (thumbOpen && pinkyOpen && indexFolded && middleFolded && ringFolded) return { name: "call", hint: "电话手势已识别", score: 1.3 };
+      if (indexOpen && pinkyOpen && middleFolded && ringFolded && !thumbOpen) return { name: "rock", hint: "摇滚手势已识别", score: 1.25 };
+      if (thumbsLike) return { name: "thumbs", hint: "点赞已识别", score: 1.38 };
+      if (fistLike) return { name: "fist", hint: "握拳收束", score: 1.35 };
+      if (pinchLike) return { name: "pinch", hint: "捏合已识别", score: 1.28 };
+      if (indexOpen && middleOpen && ringOpen && pinkyFolded) return { name: "three", hint: "三指手势已识别", score: 1.2 };
+      if (indexOpen && middleOpen && ringFolded && pinkyFolded) return { name: "peace", hint: "V 手势已识别", score: 1.25 };
+      if (indexOpen && middleFolded && ringFolded && pinkyFolded) return { name: "point", hint: "食指方向已锁定", score: 1.2 };
+      if (openCount >= 4 || (openCount >= 3 && openPalmSpread > 1.2)) return { name: "palm", hint: "手掌张开", score: 1.15 };
+      if (foldedCount >= 4 || (foldedCount >= 3 && !indexOpen && !thumbOpen)) return { name: "fist", hint: "握拳收束", score: 1.2 };
+      return { name: "idle", hint: "换个更清晰的手势", score: 0.8 };
+    }
+
+    function updateLabels(gesture, hint) {
+      const mode = MODES[gesture] || MODES.idle;
+      gestureText.textContent = gesture === "idle" ? "未锁定" : mode.label;
+      hintText.textContent = hint;
+      modeName.textContent = mode.label;
+      modeDesc.textContent = mode.desc;
+      modeLabel.textContent = gesture === "idle" ? "等待手势" : "当前：" + mode.label;
+      tips.forEach((tip) => tip.classList.toggle("active", tip.dataset.gesture === gesture));
+    }
+
+    function drawHand(points) {
+      const rect = overlay.getBoundingClientRect();
+      overlayCtx.clearRect(0, 0, rect.width, rect.height);
+      if (!points) return;
+
+      overlayCtx.save();
+      overlayCtx.lineWidth = 3;
+      overlayCtx.strokeStyle = "rgba(87, 214, 255, 0.82)";
+      overlayCtx.fillStyle = "rgba(112, 240, 170, 0.95)";
+
+      if (window.drawConnectors && window.HAND_CONNECTIONS) {
+        drawConnectors(overlayCtx, points, HAND_CONNECTIONS, { color: "rgba(87, 214, 255, 0.82)", lineWidth: 3 });
+        drawLandmarks(overlayCtx, points, { color: "rgba(112, 240, 170, 0.95)", lineWidth: 1, radius: 3 });
+      } else {
+        points.forEach((point) => {
+          overlayCtx.beginPath();
+          overlayCtx.arc(point.x * rect.width, point.y * rect.height, 4, 0, Math.PI * 2);
+          overlayCtx.fill();
+        });
+      }
+      overlayCtx.restore();
+    }
+
+    function onHandsResults(results) {
+      const hand = results.multiHandLandmarks && results.multiHandLandmarks[0];
+      state.hand = hand || null;
+      if (!hand) {
+        state.gesture = "idle";
+        state.recentGestures = [];
+        state.lockedGesture = "idle";
+        updateLabels("idle", "请把手放进画面");
+        drawHand(null);
+        return;
+      }
+
+      const detected = smoothGesture(detectGesture(hand));
+      state.gesture = detected.name;
+      state.pointer.x = 1 - hand[8].x;
+      state.pointer.y = hand[8].y;
+      updateLabels(detected.name, `${detected.hint} · 稳定度 ${detected.confidence || 0}%`);
+      drawHand(hand);
+    }
+
+    function particleTarget(particle, mode, centerX, centerY) {
+      const t = state.time * 0.001;
+      const angle = particle.seed * Math.PI * 16 + t * mode.speed;
+      const wave = Math.sin(t * 1.8 + particle.phase) * 24;
+      const baseRadius = Math.min(state.width, state.height) * 0.24 * mode.spread + wave;
+
+      if (state.gesture === "pinch") {
+        return {
+          x: centerX + Math.cos(angle + t * 2.4) * baseRadius * 0.72,
+          y: centerY + Math.sin(angle + t * 2.4) * baseRadius * 0.72
+        };
+      }
+
+      if (state.gesture === "ok") {
+        const ring = Math.min(state.width, state.height) * 0.22;
+        const shimmer = Math.sin(t * 5 + particle.phase) * 12;
+        return {
+          x: centerX + Math.cos(angle) * (ring + shimmer),
+          y: centerY + Math.sin(angle) * (ring + shimmer)
+        };
+      }
+
+      if (state.gesture === "point") {
+        const stream = (particle.seed - 0.5) * state.width * 1.25;
+        return {
+          x: centerX + stream,
+          y: centerY + Math.sin(stream * 0.012 + t * 4 + particle.phase) * 54
+        };
+      }
+
+      if (state.gesture === "peace") {
+        const rail = particle.seed > 0.5 ? 1 : -1;
+        const stream = (particle.seed - 0.5) * state.width * 1.1;
+        return {
+          x: centerX + stream,
+          y: centerY + rail * 82 + Math.sin(stream * 0.018 + t * 3) * 28
+        };
+      }
+
+      if (state.gesture === "three") {
+        const lane = Math.floor(particle.seed * 3);
+        const laneAngle = angle + lane * ((Math.PI * 2) / 3);
+        const radius = baseRadius * (0.62 + lane * 0.2);
+        return {
+          x: centerX + Math.cos(laneAngle) * radius,
+          y: centerY + Math.sin(laneAngle) * radius
+        };
+      }
+
+      if (state.gesture === "thumbs") {
+        const column = Math.sin(particle.seed * Math.PI * 14 + t * 3) * 48;
+        const lift = ((particle.seed * state.height + t * 160) % (state.height * 0.9)) - state.height * 0.45;
+        return {
+          x: centerX + column,
+          y: centerY - lift
+        };
+      }
+
+      if (state.gesture === "rock") {
+        const stream = (particle.seed - 0.5) * state.width * 1.18;
+        const snap = Math.sign(Math.sin(stream * 0.03 + t * 8 + particle.phase));
+        return {
+          x: centerX + stream,
+          y: centerY + snap * 78 + Math.sin(stream * 0.018 + t * 9) * 22
+        };
+      }
+
+      if (state.gesture === "call") {
+        const ringIndex = Math.floor(particle.seed * 5);
+        const ringSeed = (particle.seed * 5) % 1;
+        const radius = ((ringSeed + t * 0.22 + ringIndex * 0.13) % 1) * Math.min(state.width, state.height) * 0.46;
+        return {
+          x: centerX + Math.cos(angle) * radius,
+          y: centerY + Math.sin(angle) * radius * 0.72
+        };
+      }
+
+      if (state.gesture === "heart") {
+        const heartT = particle.seed * Math.PI * 2;
+        const beat = 1 + Math.sin(t * 6) * 0.08;
+        const heartSize = Math.min(state.width, state.height) * 0.028 * beat;
+        const x = 16 * Math.pow(Math.sin(heartT), 3);
+        const y = 13 * Math.cos(heartT) - 5 * Math.cos(2 * heartT) - 2 * Math.cos(3 * heartT) - Math.cos(4 * heartT);
+        return {
+          x: centerX + x * heartSize + Math.sin(t * 2 + particle.phase) * 10,
+          y: centerY - y * heartSize + Math.cos(t * 2 + particle.phase) * 10
+        };
+      }
+
+      return {
+        x: centerX + Math.cos(angle) * baseRadius,
+        y: centerY + Math.sin(angle * 0.86) * baseRadius * 0.72
+      };
+    }
+
+    function animate(time) {
+      state.time = time;
+      const mode = MODES[state.gesture] || MODES.idle;
+      const centerX = state.pointer.x * state.width;
+      const centerY = state.pointer.y * state.height;
+
+      ctx.clearRect(0, 0, state.width, state.height);
+      ctx.fillStyle = "rgba(5, 6, 10, 0.18)";
+      ctx.fillRect(0, 0, state.width, state.height);
+
+      const gradient = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, Math.max(state.width, state.height) * 0.72);
+      gradient.addColorStop(0, `rgba(${mode.color[0]}, ${mode.color[1]}, ${mode.color[2]}, 0.18)`);
+      gradient.addColorStop(1, "rgba(5, 6, 10, 0)");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, state.width, state.height);
+
+      for (const particle of state.particles) {
+        const target = particleTarget(particle, mode, centerX, centerY);
+        particle.vx += (target.x - particle.x) * mode.pull;
+        particle.vy += (target.y - particle.y) * mode.pull;
+        particle.vx *= 0.9;
+        particle.vy *= 0.9;
+        particle.x += particle.vx;
+        particle.y += particle.vy;
+
+        const pulse = 0.72 + Math.sin(time * 0.004 + particle.phase) * 0.28;
+        const alpha = 0.34 + pulse * 0.5;
+        ctx.beginPath();
+        ctx.fillStyle = `rgba(${mode.color[0]}, ${mode.color[1]}, ${mode.color[2]}, ${alpha})`;
+        ctx.arc(particle.x, particle.y, mode.size * pulse, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    async function start() {
+      resize();
+      window.addEventListener("resize", resize);
+      requestAnimationFrame(animate);
+
+      if (!window.Hands || !window.Camera) {
+        loadWarning.textContent = "手势库未加载，请检查网络或稍后刷新。";
+        cameraStatus.textContent = "手势库未加载";
+        return;
+      }
+
+      const hands = new Hands({
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+      });
+
+      hands.setOptions({
+        maxNumHands: 1,
+        modelComplexity: 1,
+        selfieMode: true,
+        minDetectionConfidence: 0.76,
+        minTrackingConfidence: 0.72
+      });
+
+      hands.onResults(onHandsResults);
+
+      try {
+        const camera = new Camera(video, {
+          onFrame: async () => hands.send({ image: video }),
+          width: 960,
+          height: 720
+        });
+        await camera.start();
+        cameraStatus.textContent = "摄像头运行中";
+        hintText.textContent = "把手放在画面中央";
+      } catch (error) {
+        cameraStatus.textContent = "摄像头未授权";
+        hintText.textContent = "请允许摄像头权限";
+        loadWarning.textContent = "浏览器需要摄像头权限；建议用 localhost 打开。";
+      }
+    }
+
+    start();
+  </script>
+</body>
+</html>
